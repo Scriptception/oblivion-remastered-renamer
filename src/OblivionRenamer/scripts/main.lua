@@ -3,6 +3,7 @@ local MOD_VERSION = "1.1.0"
 local INVENTORY_MENU_PAGE = 1
 local MAGIC_MENU_PAGE = 2
 local MAX_NAME_LENGTH = 80
+local DIALOG_ALREADY_OPEN_MESSAGE = "A rename is already open."
 
 local TEXT_EDIT_ASSET = "/Game/UI/Legacy/ModalLayer/WBP_LegacyMenu_TextEdit"
 local TEXT_EDIT_CLASS = TEXT_EDIT_ASSET .. ".WBP_LegacyMenu_TextEdit_C"
@@ -724,13 +725,14 @@ local function cancel_dialog()
     notify(entity_label .. " rename cancelled.")
 end
 
-local function hook_context_object(context)
+local function is_active_dialog_context(context)
     if context == nil then
-        return nil
+        return false
     end
-    return safe("hook context", function()
+    local widget = safe("hook context", function()
         return context:get()
     end)
+    return active_dialog ~= nil and same_object(widget, active_dialog.widget)
 end
 
 local function ensure_dialog_hooks()
@@ -740,14 +742,12 @@ local function ensure_dialog_hooks()
 
     local ok_registered, registration_error = pcall(function()
         RegisterHook(OK_HOOK, function(context)
-            local widget = hook_context_object(context)
-            if active_dialog and same_object(widget, active_dialog.widget) then
+            if is_active_dialog_context(context) then
                 commit_dialog()
             end
         end)
         RegisterHook(BACK_HOOK, function(context)
-            local widget = hook_context_object(context)
-            if active_dialog and same_object(widget, active_dialog.widget) then
+            if is_active_dialog_context(context) then
                 cancel_dialog()
             end
         end)
@@ -886,8 +886,9 @@ local function set_up_text_edit_widget(state)
 end
 
 local function present_rename_dialog(state)
+    -- Recheck after resolving the highlighted entry.
     if has_active_dialog() then
-        notify("A rename is already open.")
+        notify(DIALOG_ALREADY_OPEN_MESSAGE)
         return false
     end
 
@@ -929,11 +930,6 @@ local function present_rename_dialog(state)
 end
 
 local function open_spell_rename_dialog()
-    if has_active_dialog() then
-        notify("A rename is already open.")
-        return
-    end
-
     local selection = get_highlighted_magic_spell()
     if not selection then
         notify("Open Magic, highlight a custom spell, then press F2.")
@@ -982,11 +978,6 @@ local function open_spell_rename_dialog()
 end
 
 local function open_item_rename_dialog()
-    if has_active_dialog() then
-        notify("A rename is already open.")
-        return
-    end
-
     local state, target_error = get_highlighted_custom_item_target()
     if not state then
         log("Item rename rejected: " .. tostring(target_error))
@@ -998,12 +989,14 @@ end
 
 local function handle_rename_key()
     local page = get_visible_player_menu_page()
-    if page == MAGIC_MENU_PAGE then
-        open_spell_rename_dialog()
-    elseif page == INVENTORY_MENU_PAGE then
-        open_item_rename_dialog()
-    else
+    if page ~= MAGIC_MENU_PAGE and page ~= INVENTORY_MENU_PAGE then
         notify("Highlight a custom spell or enchanted item, then press F2.")
+    elseif has_active_dialog() then
+        notify(DIALOG_ALREADY_OPEN_MESSAGE)
+    elseif page == MAGIC_MENU_PAGE then
+        open_spell_rename_dialog()
+    else
+        open_item_rename_dialog()
     end
 end
 
